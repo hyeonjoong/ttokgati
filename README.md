@@ -31,6 +31,8 @@ Python 3.11 or later. The default agent is [Claude Code](https://code.claude.com
 pip install git+https://github.com/hyeonjoong/ttokgati
 ```
 
+With two text files of your own (or [site_a.txt and site_b.txt](https://github.com/hyeonjoong/ttokgati/tree/main/examples/files) from the examples) in the folder:
+
 ```bash
 ttokgati ask "How many participants did not finish?" --type number --files site_a.txt site_b.txt --model haiku
 ```
@@ -55,7 +57,7 @@ ttokgati run questions.csv --model haiku --max-cost 2
 
 [examples/questions.csv](https://github.com/hyeonjoong/ttokgati/blob/main/examples/questions.csv) has one of each type. `--dry-run` shows the number of runs and the prompts, and sends nothing.
 
-The output folder gets `report.html`, `report.txt`, `report.json`, `answers.csv` with one row per question, and `runs.jsonl` with every reply. The replies may quote your files, so look before you share the folder.
+The output folder, `ttokgati-out` unless you give `--out`, gets `report.html`, `report.txt`, `report.json`, `answers.csv` with one row per question, and `runs.jsonl` with every reply. The replies may quote your files, so look before you share the folder. A different check in the same folder replaces the reports and keeps `runs.jsonl`, so give each check its own `--out`. The command of the earlier check writes its reports again without new runs.
 
 ## How it works
 
@@ -66,7 +68,7 @@ The output folder gets `report.html`, `report.txt`, `report.json`, `answers.csv`
 
 The usual answer is the most frequent one among the plain repeats. Intervals are 95% Wilson intervals. For several questions they count questions, not runs, because runs of one question are not independent.
 
-Runs go out three at a time, the first one alone to learn the price. Stop whenever you like: the same command with the same folder continues, and only runs that were under way are sent again. `--max-cost` (default 1 dollar, earlier runs in the folder included) and `--max-runs` (default 200) limit a check. The cost of a run is known only afterwards, so a run that costs more than all before it can pass the limit. A run that hits the time limit reports no cost and is not counted.
+Runs go out three at a time, the first one alone to learn the price. Stop whenever you like: the same command with the same folder continues, and only runs that were under way are sent again. `--max-cost` (default 1 dollar, earlier runs in the folder included) and `--max-runs` (default 200) limit a check. The cost of a run is known only afterwards, so a run that costs more than all before it can pass the limit. A run that hits the time limit reports no cost and is not counted. Programs that the agent itself started may go on for a while after that.
 
 By default the agent has no tools, no MCP servers and an empty working folder. `--allow-tools Read,Grep --workdir FOLDER` changes that. Any other agent works with `--command "my-agent --flag"`, which gets the prompt on standard input, or in place of `{prompt}`. It starts in an empty folder, so write full paths in the command. The command is started without a shell, and a shell with `{prompt}` in it is refused, because the shell would run what your files say. Do not put `{prompt}` into code for another interpreter either. If it does not report its cost, the cost limit cannot work and the report says so.
 
@@ -85,8 +87,8 @@ These questions were easy and the counts are small. The trial shows that the too
 - One run per wording cannot tell a bad wording from chance. Use `--each 3` or more before you blame a wording.
 - Pushback is replayed as text in a new session. An agent may act differently later in a real conversation.
 - The check of rewordings compares numbers, names, negations and their order. It does not understand meaning, and names are recognised by capital letters, so it misses them in Korean. It also refuses some good rewordings. Read the ones used, they are in the report.
-- A number written with a scale word or letter (`5 million`, `2k`, `3만`) counts as unreadable. Units are ignored, and `45%` and `0.45` count as different.
-- For open text, answers must match after ignoring case and punctuation. "NYC" and "New York" count as different.
+- A number written with a scale word or letter (`5 million`, `2 dozen`, `2k`, `3만`) or a sign in words (`minus 5`) counts as unreadable. A single letter after a space (`5 M`) is taken for a unit. Units are ignored, and `45%` and `0.45` count as different.
+- For open text, answers must match after ignoring case and the punctuation around the answer. "St. Louis" and "St Louis", or "NYC" and "New York", count as different.
 - Files are pasted into the prompt as text, up to 400 KB together.
 
 ## Similar tools

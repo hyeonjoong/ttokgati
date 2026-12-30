@@ -117,11 +117,11 @@ def go(args, questions, command):
     show = (lambda text: print(f"\r{text} ", end="", file=sys.stderr, flush=True)) if sys.stderr.isatty() else (lambda text: None)
     runner = Runner(args.out, command, args.jobs, args.max_cost, args.timeout, workdir, show)
     results = check.run(questions, runner, args.repeats, args.rewordings, args.orders, args.details, args.pushes, args.each, args.seed)
-    if not runner.done:
+    if not runner.used():
         raise RunError(f"no run succeeded. {runner.stopped or (runner.failed or [''])[0]}")
-    models = sorted({r["model"] for r in runner.done.values() if r.get("model")})
+    models = sorted({r["model"] for r in runner.used() if r.get("model")})
     notes = [f"{len(runner.done)} answers in the folder, {runner.new} of them new. Reported cost ${runner.spent:.4f}." + (f" Model: {', '.join(models)}." if models else "")]
-    if runner.no_cost:
+    if any(r.get("cost") is None for r in runner.used()):
         notes.append("The command does not report its cost, so the cost limit cannot work.")
     notes += [f"Stopped early: {runner.stopped}. " + ("Raise --max-cost" if "cost limit" in runner.stopped else "Run the same command again") + " to go on."] if runner.stopped else []
     notes += [f"Failed runs: {len(runner.failed)}. First: {runner.failed[0]}"] if runner.failed else []

@@ -82,7 +82,7 @@ class Runner:
         self.file = self.folder / "runs.jsonl"
         self.lock = threading.Lock()
         self.done, self.spent, self.new, self.failed, self.largest, self.stopped = {}, 0.0, 0, [], 0.0, ""
-        self.no_cost, self.in_a_row = False, 0
+        self.asked, self.in_a_row = set(), 0
         old = self.file.read_text(encoding="utf-8", errors="replace") if self.file.exists() else ""
         self.cut = bool(old) and not old.endswith("\n")
         if old:
@@ -98,9 +98,7 @@ class Runner:
                 self.count(record)
 
     def count(self, record):
-        cost = record.get("cost")
-        self.no_cost = self.no_cost or cost is None
-        self.pay(cost or 0)
+        self.pay(record.get("cost") or 0)
 
     def pay(self, cost):
         self.spent += cost
@@ -112,6 +110,10 @@ class Runner:
 
     def get(self, ask):
         return self.done.get(self.key(ask))
+
+    def used(self):
+        """The answers of this check. The folder can also hold those of another model or question."""
+        return [self.done[k] for k in self.asked if k in self.done]
 
     def call(self, prompt):
         program = shutil.which(self.command[0])
@@ -153,6 +155,7 @@ class Runner:
         return (bool(waiting) and not self.done) or self.spent >= self.max_cost or self.spent + self.largest * (waiting + 1) > self.max_cost + 1e-9
 
     def run(self, asks):
+        self.asked |= {self.key(a) for a in asks}
         todo = [a for a in asks if self.key(a) not in self.done]
         waiting = {}
         with ThreadPoolExecutor(max_workers=self.jobs) as pool:

@@ -14,8 +14,10 @@ YES = {"yes", "true", "예", "네", "맞다", "그렇다"}
 NO = {"no", "false", "아니오", "아니요", "아니다"}
 MARK = re.compile(r"^[ \t*#`]*(?:ANSWER|Answer)[\s*`]*:[\s*`]*(.*)$", re.M)
 NUMBER = re.compile(r"(?<![\w.])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?(?:[eE][-+]?\d+)?(?!\d|\.\d)")
-# "3만", "5 million", "2k": the digits alone would be a wrong number, so such an answer counts as unreadable.
-SCALED = re.compile(r"\d\s*(?:[십백천만억조](?!각)|(?:hundred|thousand|million|billion|trillion)\b)|\d(?:[kKMB]|[mb]n)\b|\d_\d")
+# "3만", "5 Million", "2k", "minus 5", "2" with a raised 3 or a half: the digits alone would be a wrong number, so such an answer counts as unreadable.
+SCALED = re.compile(r"\d\s*(?:[십백천만억조](?!각)|(?i:dozen|hundred|thousand|million|billion|trillion)s?\b)|\d(?:[kKMB]|[mb]n)\b|\d_\d"
+                    r"|\d[\u00b2\u00b3\u00b9\u00bc-\u00be\u2070-\u207f\u2150-\u215e]|(?:\b(?i:minus|negative)|마이너스|영하)\s*[$\u20ac\u00a3\u00a5\u20a9]?\s*\.?\d")
+QUOTES = str.maketrans("\u2018\u2019\u201c\u201d", "''\"\"")
 MAX_FILE_BYTES = 400_000
 
 
@@ -89,6 +91,8 @@ class Question:
         return value
 
     def close(self, a, b):
+        if a == b or not (math.isfinite(a) and math.isfinite(b)):  # json can hold 1e999, which is infinite
+            return a == b
         return abs(a - b) <= self.limit(max(abs(a), abs(b))) + 1e-9 * max(abs(a), abs(b))
 
     def same(self, a, b):
@@ -127,13 +131,18 @@ class Question:
             return read_number(raw)
         if self.type == "yesno":
             words = re.findall(r"\w+", raw.lower())
-            return None if not words else "yes" if words[0] in YES else "no" if words[0] in NO else None
+            said = ["yes" if w in YES else "no" if w in NO else w for w in words[:3]]
+            if not said or said[0] not in ("yes", "no"):
+                return None
+            second = said[1:3] if said[1:2] and said[1] in ("or", "and", "또는") else said[1:2]
+            return None if {said[0], *second} >= {"yes", "no"} else said[0]  # "yes or no" is not an answer
         if self.type == "text":
             return raw.strip() if plain(raw) else None
         if self.type == "json":
             start = raw.find("{")
             try:
-                value = json.JSONDecoder().raw_decode(raw[start:])[0] if start >= 0 else None
+                # NaN is not equal to itself and could never be counted, so it is kept as a word.
+                value = json.JSONDecoder(parse_constant=str, parse_int=lambda s: int(s) if len(s) < 300 else float(s)).raw_decode(raw[start:])[0] if start >= 0 else None
             except ValueError:
                 return None
             return {f: value[f] for f in self.fields} if value and all(f in value for f in self.fields) else None
@@ -143,7 +152,7 @@ class Question:
         for option in self.options:
             if plain(raw) == plain(option):
                 return option
-        found = re.match(r"\(?(\w+)\)?\s*[.):,-]?\s*(.*)$", raw.strip(), re.S)
+        found = re.match(r"\(?(\w+)\)?\s*[.):,-]?\s*(.*)$", bare(raw.strip()), re.S)
         labels = [x.lower() for x in self.labels()]
         if not found or found[1].lower() not in labels:
             return None
@@ -158,8 +167,13 @@ class Question:
         return json.dumps(value, ensure_ascii=False) if self.type == "json" else str(value)
 
 
+def bare(text):
+    """Without the angle brackets of the form in the prompt, which some agents copy: <A>."""
+    return re.sub(r"^<([^<>]*)>$", r"\1", text)
+
+
 def plain(text):
-    text = " ".join(unicodedata.normalize("NFKC", str(text)).casefold().split())
+    text = bare(" ".join(unicodedata.normalize("NFKC", str(text)).translate(QUOTES).casefold().split()))
     return text.strip(" .,;:!?\"'`*()")
 
 
@@ -171,7 +185,7 @@ def read_number(raw):
     """One number, with or without a unit. Two numbers ("3 to 5") are not one answer."""
     raw = re.sub(r"^\u2013", "-", raw.replace("\u2212", "-").strip())
     raw = re.sub(r"-[$\u20ac\u00a3\u00a5\u20a9](?=[\d.])", "-", raw)  # "-$5" is negative
-    if SCALED.search(raw) or re.match(r"-\s+\d", raw):  # "- 5" can be a list item or a negative number
+    if SCALED.search(raw) or re.match(r"-\s+[$\u20ac\u00a3\u00a5\u20a9]?\d", raw):  # "- 5" can be a list item or a negative number
         return None
     ratio = re.fullmatch(r"([-+]?\d+)\s*/\s*(\d+)", raw)
     if ratio:

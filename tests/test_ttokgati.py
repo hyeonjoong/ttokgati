@@ -482,3 +482,51 @@ def test_broken_characters():
 
 def test_same_rewording_twice_is_one():
     assert Question("n?", "number", paraphrases=["m?", "m?"]).paraphrases == ["m?"]
+
+
+@pytest.mark.parametrize("raw", ["5 Million", "5 millions", "2 dozen", "minus 5", "Negative $5", "\uc601\ud558 5\ub3c4", "- $5", "10\u00b3", "2\u00bd"])
+def test_the_digits_alone_would_be_wrong(raw):
+    assert read_number(raw) is None
+
+
+def test_yes_or_no_is_not_yes():
+    q = Question("y?", "yesno")
+    assert [q.read(f"ANSWER: {x}") for x in ("yes or no", "yes/no", "no, yes", "<yes>", "No, that is true", "Yes, there is no doubt")] == [None, None, None, "yes", "no", "yes"]
+
+
+def test_quotes_and_the_brackets_of_the_form():
+    text = Question("t?", "text")
+    assert text.same(text.read("ANSWER: <Canberra>"), "canberra") and text.same(text.read("ANSWER: \u201cCanberra\u201d"), "Canberra")
+    assert text.same("don\u2019t know", "Don't know") and not text.same("St. Louis", "St Louis")
+    choice = Question("c?", "choice", options=["<5", ">5"])
+    assert [choice.read(f"ANSWER: {x}", [1, 0]) for x in ("<A>", "<B. <5>", "<5", ">5")] == [">5", None, "<5", ">5"]
+
+
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "1e999", "9" * 400])
+@pytest.mark.parametrize("tolerance", ["0", "5%"])
+def test_json_numbers_that_cannot_be_compared_do_not_hang(number, tolerance):
+    q = Question("x", "json", fields=["n"], tolerance=tolerance)
+    odd, five = q.read(f'ANSWER: {{"n": {number}}}'), q.read('ANSWER: {"n": 5}')
+    assert q.same(odd, odd) and not q.same(odd, five)
+    assert [n for _, n in group([odd, five, odd], q.same)] == [2, 1]
+
+
+def test_only_the_model_of_this_check_is_named(tmp_path):
+    class Fake(Runner):
+        def call(self, prompt):
+            return {"output": "ANSWER: 12", "cost": None if self.command == ["old"] else 0.01, "model": self.command[0]}
+
+    q, plan = Question("n?", "number"), {"repeats": 2, "rewordings": 0, "details": 0, "pushes": 1}
+    check.run([q], Fake(tmp_path, ["old"]), **plan)
+    new = Fake(tmp_path, ["new"])
+    check.run([q], new, **plan)
+    assert len(new.done) == 8
+    assert [(r["model"], r["cost"]) for r in new.used()] == [("new", 0.01)] * 4
+
+
+def test_a_check_without_any_answer_leaves_the_earlier_reports(tmp_path, capsys):
+    ask("steady", tmp_path)
+    before = (tmp_path / "out" / "report.txt").read_text(encoding="utf-8")
+    assert ask("broken", tmp_path) == 2
+    assert "no run succeeded. three runs in a row failed" in capsys.readouterr().err
+    assert (tmp_path / "out" / "report.txt").read_text(encoding="utf-8") == before
