@@ -1,0 +1,6 @@
+Site A visit log
+Participants screened: 48
+Participants enrolled: 31
+Withdrawn before week 4: 3
+Withdrawn between week 4 and week 8: 2
+One participant counted as withdrawn in week 3 came back in week 5 and finished.

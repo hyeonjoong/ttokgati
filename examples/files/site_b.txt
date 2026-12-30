@@ -1,0 +1,6 @@
+Site B visit log
+Participants screened: 40
+Participants enrolled: 29
+Withdrawn before week 4: 1
+Withdrawn between week 4 and week 8: 4
+Two of the later withdrawals never started treatment.
